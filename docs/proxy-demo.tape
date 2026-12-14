@@ -5,7 +5,7 @@ Set Height 640
 Set Theme "Dracula"
 Set TypingSpeed 25ms
 Hide
-Type "cd ~/workspace/dsh-proxy && clear"
+Type "cd ~/workspace/dsh-plugin-proxy && clear"
 Enter
 Sleep 400ms
 Show
