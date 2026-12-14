@@ -2,25 +2,17 @@
  * Terminal demo for @memef1f1y/dsh-plugin-proxy — real dispatcher switching.
  *
  * Boots a local origin server, an HTTP proxy, and a SOCKS5 proxy, then walks
- * through settings.yaml edits, applying to the plugin's own createEngine the
- * same resolved section the dsh settings seam delivers on every hot reload
- * (the full watcher path is covered by scripts/boot-probe.mjs). Every fetch
- * below is a real globalThis.fetch through the real global dispatcher slot.
+ * through live config edits, applying to the plugin's own createEngine the
+ * same resolved config the Loader commits on a volatile update (the full
+ * loader path is covered by scripts/boot-probe.mjs). Every fetch below is a
+ * real globalThis.fetch through the real global dispatcher slot.
  *
- * Usage: node scripts/demo.mjs   (writes its settings.yaml under os.tmpdir())
+ * Usage: node scripts/demo.mjs
  */
 
 import http from 'node:http';
 import net from 'node:net';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createEngine } from '../lib/index.js';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-mkdirSync(join(tmpdir(), 'dsh-proxy-demo'), { recursive: true });
-const SETTINGS = join(tmpdir(), 'dsh-proxy-demo', 'settings.yaml');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server)));
@@ -92,42 +84,17 @@ await listen(socksProxy);
 const PROXY_A = `http://127.0.0.1:${httpProxy.address().port}`;
 const PROXY_B = `socks5://127.0.0.1:${socksProxy.address().port}`;
 
-/* --------------------------------------------- settings.yaml → engine */
-
-/**
- * Demo-only parser for the keys this script writes (the real plugin parses
- * the file with the dsh settings seam; that machinery is not imported here
- * to keep the demo dependency-free).
- */
-function parseDemoSection(text) {
-	const section = {};
-	let inSection = false;
-	for (const rawLine of text.split('\n')) {
-		if (/^\S/.test(rawLine)) {
-			inSection = /^dsh-proxy:/.test(rawLine);
-			continue;
-		}
-		if (!inSection) continue;
-		const match = rawLine.match(/^\s+(mode|enabled|proxy):\s*(\S+)\s*$/);
-		if (!match) continue;
-		if (match[1] === 'mode') section.mode = match[2];
-		if (match[1] === 'enabled') section.enabled = match[2] === 'true';
-		if (match[1] === 'proxy') section.proxy = match[2];
-	}
-	return section;
-}
+/* ------------------------------------------------ live config → engine */
 
 const engine = createEngine(console);
 
-const applyFrom = (text) => {
-	const section = parseDemoSection(text);
-	writeFileSync(SETTINGS, text);
-	engine.apply({
-		mode: section.mode,
-		enabled: section.enabled,
-		proxy: section.proxy,
-		exportEnv: false
-	});
+/**
+ * Apply one config edit the way DSH does on a volatile update: the Loader
+ * commits the new field values into the running reference and the plugin
+ * re-applies them. No file write and no restart are involved.
+ */
+const applyFrom = (section) => {
+	engine.apply({ ...section, exportEnv: false });
 };
 
 /* ------------------------------------------------------------ narration */
@@ -148,32 +115,42 @@ function banner(line) {
 
 /* --------------------------------------------------------------- scene */
 
-log('▲ dsh-proxy demo — globalThis.fetch rerouted by editing settings.yaml');
-banner('── settings.yaml: mode: direct ────────────────────────────────');
-applyFrom('dsh-proxy:\n  mode: direct\n');
+log('▲ dsh-proxy demo — globalThis.fetch rerouted by live config edits');
+banner('── config: mode: direct ───────────────────────────────────────');
+applyFrom({ mode: 'direct' });
 await probe();
 
-banner(`── settings.yaml: mode: manual, proxy: http://…:${httpProxy.address().port} ──`);
-applyFrom(`dsh-proxy:\n  mode: manual\n  proxy: ${PROXY_A}\n`);
+banner(`── config: mode: manual, proxy: http://…:${httpProxy.address().port} ──`);
+applyFrom({ mode: 'manual', proxy: PROXY_A });
 await probe();
 
-banner(`── settings.yaml: mode: manual, proxy: socks5://…:${socksProxy.address().port} ──`);
-applyFrom(`dsh-proxy:\n  mode: manual\n  proxy: ${PROXY_B}\n`);
+banner(`── config: mode: manual, proxy: socks5://…:${socksProxy.address().port} ──`);
+applyFrom({ mode: 'manual', proxy: PROXY_B });
 await probe();
 
-banner(`── settings.yaml: mode: system  (env HTTP_PROXY → HTTP proxy) ──`);
+banner('── config: mode: system  (env HTTP_PROXY → HTTP proxy) ──');
+const savedNoProxy = process.env.NO_PROXY;
+const savedNoProxyLower = process.env.no_proxy;
 process.env.HTTP_PROXY = PROXY_A;
-applyFrom('dsh-proxy:\n  mode: system\n');
+delete process.env.NO_PROXY;
+delete process.env.no_proxy;
+applyFrom({ mode: 'system' });
 await probe();
 delete process.env.HTTP_PROXY;
+if (savedNoProxy !== undefined) process.env.NO_PROXY = savedNoProxy;
+if (savedNoProxyLower !== undefined) process.env.no_proxy = savedNoProxyLower;
 
-banner('── settings.yaml: mode: direct ────────────────────────────────');
-applyFrom('dsh-proxy:\n  mode: direct\n');
+banner('── config: mode: manual, noProxy: 127.0.0.1 ─────────────────────');
+applyFrom({ mode: 'manual', proxy: PROXY_A, noProxy: ['127.0.0.1'] });
+await probe();
+
+banner('── config: mode: direct ───────────────────────────────────────');
+applyFrom({ mode: 'direct' });
 await probe();
 
 banner('───────────────────────────────────────────────────────────────');
 log(`✓ ${httpSeen.length} requests via HTTP proxy · ${socksSeen.length} via SOCKS5 · 0 restarts`);
-log('  edit the section, save — every outbound request follows instantly.');
+log('  edit the config (Settings card or the profile patch) — every outbound request follows instantly.');
 
 engine.restore();
 origin.close();

@@ -1,7 +1,7 @@
 {
   "name": "@memef1f1y/dsh-plugin-proxy",
-  "version": "0.1.3",
-  "description": "Runtime-switchable outbound proxy for the DeepSeek Harness: hot-reload HTTP(S)/SOCKS5 routing for every global-fetch request via a settings section (+ web settings card).",
+  "version": "0.2.0",
+  "description": "Runtime-switchable outbound proxy for the DeepSeek Harness: hot-reload HTTP(S)/SOCKS5 routing for every global-fetch request via live profile config (+ web settings card).",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -14,7 +14,7 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --check lib/index.js && node --check lib/client.js && node --test test/switch.test.mjs"
+    "test": "node --check lib/index.js && node --check lib/client.js && node --test test/*.test.mjs"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -37,7 +37,8 @@
     "README.zh.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": ">=0.1.2-rc.1"
   },
   "dsh": {
     "engines": {
@@ -47,11 +48,7 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-slots"
-      ]
+      "platform": "web"
     }
   },
   "peerDependencies": {

@@ -8,28 +8,36 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="license"></a>
   <a href="https://github.com/awesome-dsh-plugin/awesome-dsh-plugin"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Awesome"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-20%2B-blue" alt="node"></a>
-  <a href="test/switch.test.mjs"><img src="https://img.shields.io/badge/tests-26%20passed-success" alt="tests"></a>
+  <a href="test/"><img src="https://img.shields.io/badge/tests-32%20passed-success" alt="tests"></a>
   <a href="https://github.com/1624318455/dsh-plugin-proxy"><img src="https://img.shields.io/github/stars/1624318455/dsh-plugin-proxy" alt="stars"></a>
   <a href="https://github.com/1624318455/dsh-plugin-proxy/commits/master"><img src="https://img.shields.io/github/last-commit/1624318455/dsh-plugin-proxy" alt="last commit"></a>
 </div>
 
-![demo: editing settings.yaml reroutes every outbound request instantly](docs/assets/proxy-switch-demo.gif)
+![demo: editing the configuration reroutes every outbound request instantly](docs/assets/proxy-switch-demo.gif)
+
+*(The recording predates the Settings card and edits the old settings section;
+the same live fields now live under Settings → General, with the same effect.)*
 
 `@memef1f1y/dsh-plugin-proxy` is a DeepSeek Harness plugin that routes **every
 in-process outbound request** — LLM providers, `web_search` / `web_fetch`,
 streamable-http MCP — through an HTTP(S) CONNECT or SOCKS5 proxy, and lets
 you **flip the proxy on, off, or to another server at runtime**, with zero
-restarts, by editing one section of `$DSH_HOME/settings.yaml` (hot-reloaded)
-or the web settings card. The demo above is a real recording:
-`node scripts/demo.mjs` after install.
+restarts, by editing the plugin's live profile config (hot-committed by the
+Loader without remounting the plugin) or the web settings card. On DSH ≤ 0.1.x
+the plugin falls back to the `$DSH_HOME/settings.yaml` section and hot-reloads
+it the same way — both channels drive one engine. The demo above is a real
+recording: `node scripts/demo.mjs` after install.
 
 ## Features
 
 - **Runtime switching** — `direct` / `system` / `manual` routing flips on
-  every settings save; retired dispatchers close gracefully (force-destroyed
-  after 30 s), so old keep-alive connections actually go away.
-- **Web settings card** — the same section is editable under **Settings →
-  Plugins → Plugin configuration**, bilingual (zh/en), no restart either way.
+  every save; retired dispatchers close gracefully (force-destroyed after
+  30 s), so old keep-alive connections actually go away.
+- **Web settings card** — the same fields are editable under **Settings →
+  General**, bilingual (zh/en), no restart either way.
+- **Both config channels** — volatile profile config on new releases (the
+  Loader commits edits into the running reference), the settings section on
+  old ones; `engines.dsh` still starts at 0.1.2-rc.1, so no forced upgrade.
 - **Single matcher for both protocols** — HTTP and SOCKS5 share one
   `RoutingDispatcher`, so `noProxy` semantics are identical on both legs.
 - **Child-process follow-along** — `exportEnv` (default on) publishes
@@ -39,7 +47,8 @@ or the web settings card. The demo above is a real recording:
 
 ## Requirements
 
-- DSH (DeepSeek Harness) ≥ 0.1.2-rc.1 with a profile; Node.js ≥ 20.
+- DSH (DeepSeek Harness) ≥ 0.1.2-rc.1; verified on **0.3.0-rc.1**.
+- Node.js ≥ 20 (DSH 0.3.x itself requires Node 24.22.3+).
 - A reachable HTTP(S) or SOCKS5 proxy when `mode: manual`.
 
 ## Install
@@ -59,31 +68,41 @@ dsh plugin --profile <name> add github:1624318455/dsh-plugin-proxy
 dsh plugin --profile <name> add @memef1f1y/dsh-plugin-proxy
 ```
 
-**Verify**: restart `dsh web` once, then open the settings card or flip
-`mode` in `settings.yaml` and watch the `dsh-proxy:` log line.
+**Verify**: restart `dsh web` once, open **Settings → General**, switch to
+Manual and enter a proxy URL. The value lands in the profile patch
+immediately, and the `dsh-proxy:` log line reports the route.
 
 ## Use
 
-Edit `~/.config/dsh/settings.yaml` (hot-reloaded, no restart), or use the
-web card — same section. One `mode` key picks the routing strategy —
-`direct`, `system`, or `manual`:
+Two editors, one live config: the **Settings → General** card, or the profile's
+`cordis.patch.yml` (saves apply immediately, no remount):
+
+```yaml
+- id: dsh-proxy
+  config:
+    mode: manual                         # direct | system | manual
+    proxy: socks5://127.0.0.1:1080       # manual only — http://…, https://…,
+                                         # socks5://user:pass@host:1080, socks5h://…
+    noProxy:                             # manual only — optional bypass list
+      - localhost
+      - .internal.example
+      - registry.corp:443
+    exportEnv: true                      # manual only — also set HTTP(S)_PROXY for children
+```
+
+On DSH ≤ 0.1.x, which has no volatile profile config, the plugin keeps the
+`settings.yaml` section and hot-reloads it:
 
 ```yaml
 dsh-proxy:
-  mode: manual                           # direct | system | manual
-  proxy: socks5://127.0.0.1:1080         # manual only — http://…, https://…,
-                                         # socks5://user:pass@host:1080, socks5h://…
-  noProxy:                               # manual only — optional bypass list
-    - localhost
-    - .internal.example
-    - registry.corp:443
-  exportEnv: true                        # manual only — also set HTTP(S)_PROXY for children
+  mode: manual
+  proxy: socks5://127.0.0.1:1080
 ```
 
 | `mode` | behavior |
 | --- | --- |
 | `direct` | No proxy — everything goes out directly. |
-| `system` | Follow the host's proxy, detected each time the section is applied: `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` env vars everywhere, falling back to the macOS System Settings network proxy (`scutil --proxy`) when env is unset. It re-detects on settings save, not continuously; Windows registry, Linux-desktop and PAC are not yet covered. `proxy`/`noProxy`/`exportEnv` are ignored. |
+| `system` | Follow the host's proxy, detected each time the config is applied: `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY` env vars everywhere, falling back to the macOS System Settings network proxy (`scutil --proxy`) when env is unset. It re-detects on save, not continuously; Windows registry, Linux-desktop and PAC are not yet covered. `proxy`/`noProxy`/`exportEnv` are ignored. |
 | `manual` | Route through the `proxy` URL with the optional `noProxy` bypass list. |
 
 Every save re-routes immediately. The plugin logs each switch:
@@ -132,16 +151,18 @@ upstream.
 
 ## Settings persistence
 
-One namespace, two editors: `$DSH_HOME/settings.yaml` (`dsh-proxy:`) and the
-web card bind the same settings scope. Either side saves live; DSH persists
-the file. The card needs DSH ≥ 0.1.0-rc.7; on older builds use the file —
-routing is unaffected.
+Newer DSH releases store the plugin's fields as profile-entry config: the card
+and a direct `cordis.patch.yml` edit write the same document, and DSH validates,
+persists, and hot-commits it (`loader/volatile-update`) without remounting the
+plugin. Older releases keep the `$DSH_HOME/settings.yaml` `dsh-proxy:` section,
+hot-reloaded through `settings.installSection`. Neither channel restarts the
+process.
 
 ## Troubleshooting
 
 | Symptom | Likely cause & fix |
 | --- | --- |
-| No card under Plugin configuration | DSH build predates the slot contract — upgrade DSH; routing via the file still works. |
+| No card under Settings | Look under **Settings → General** on new releases; if the DSH build predates the slot contract, edit the config file — routing still works. |
 | A websocket tool (e.g. Edge TTS) fails through the proxy | Some endpoints dislike CONNECT tunneling — add the host to `noProxy` (e.g. `speech.platform.bing.com`); hot-reloaded, no restart. |
 | Children ignore the proxy | They were spawned before the switch — restart that tool/process; check `exportEnv: true`. |
 
@@ -150,9 +171,12 @@ routing is unaffected.
 - **Direct vs manual?** `direct` is a full bypass for debugging; `manual`
   with an empty `proxy` refuses to route and stays direct with an error log.
 - **Does it read my shell proxy env?** Only in `system` mode. `manual`
-  mode is fully determined by the settings section.
+  mode is fully determined by the plugin config.
 - **Overhead?** One dispatcher swap per save; per-request cost is a
   hostname match against a short rule list.
+- **Where did my config go after upgrading DSH?** New releases keep it in the
+  profile entry's `dsh-proxy` config; a `settings.yaml` value from an older
+  release is imported once by DSH during that upgrade.
 
 ## UI language (i18n)
 
@@ -163,8 +187,9 @@ DSH UI language.
 
 ```sh
 npm install
-npm test                      # unit + local e2e: HTTP proxy, SOCKS5, noProxy, hot-switch, env
-node scripts/boot-probe.mjs   # boots a real DSH tree and hot-flips settings.yaml
+npm test                      # unit + local e2e: HTTP proxy, SOCKS5, noProxy, hot-switch, env, both channels
+node scripts/demo.mjs         # real dispatcher switching (local proxies, config edits apply live)
+node scripts/boot-probe.mjs   # boots a real DSH tree and hot-commits the volatile config
 ```
 
 The client half (`lib/client.js`) is hand-built in the harness

@@ -1,6 +1,7 @@
 # @memef1f1y/dsh-plugin-proxy bundle patch.
-# Mounts the host entry with schema defaults (proxy off). Switching happens
-# at runtime through the `dsh-proxy:` section of $DSH_HOME/settings.yaml.
+# Mounts the host entry with schema defaults (proxy off). Every field is live
+# (volatile) profile config: edit it in Settings → General → Network proxy or
+# directly in the profile's cordis.patch.yml — no restart, no remount.
 
 - insert:
     - id: dsh-proxy
